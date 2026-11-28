@@ -1,15 +1,20 @@
-// The digger: a box that walks, jumps and falls through the block grid, stopped by solid cells
-// on each axis in turn, and the reach test for which cell the mouse points at.
-import { LAVA, PLAYER } from './config.js';
+// The lamp-keeper: a small body that walks, jumps and falls through the block grid, stopped by
+// solid cells on each axis in turn, standing on the floor of a chamber. A rise of one tile is a
+// step they walk up, so the stair is walked; taller than that is a wall. Also the reach test for
+// which cell the mouse points at and the overlap test that keeps a block out of their own body.
+import { PLAYER } from './config.js';
 
 export function createPlayer(world) {
   const body = { x: 0, y: 0, vx: 0, vy: 0, onGround: false, facing: 1 };
 
-  function spawn(x) {
+  /** Stand on the floor row `floor` at column `x`. */
+  function spawn(x, floor) {
     body.x = x + 0.5 - PLAYER.width / 2;
-    body.y = world.topAt(x) - PLAYER.height - 0.01;
+    body.y = floor - PLAYER.height - 0.001;
     body.vx = 0;
     body.vy = 0;
+    body.onGround = true;
+    body.facing = 1;
   }
 
   function blocked(x, y) {
@@ -21,7 +26,7 @@ export function createPlayer(world) {
     return false;
   }
 
-  /** Advance one step with `move` (-1, 0, 1) and `jump`; returns true when the body touches lava. */
+  /** Advance one step with `move` (-1, 0, 1) and `jump`. */
   function update(dt, move, jump) {
     body.vx = move * PLAYER.speed;
     if (move !== 0) body.facing = move;
@@ -30,7 +35,11 @@ export function createPlayer(world) {
 
     const nx = body.x + body.vx * dt;
     if (!blocked(nx, body.y)) body.x = nx;
-    else body.vx = 0;
+    else if (body.onGround && !blocked(nx, body.y - PLAYER.step)) {
+      // A one-tile rise is a step, not a wall: lift over it and keep walking, as up a stair.
+      body.y -= PLAYER.step;
+      body.x = nx;
+    } else body.vx = 0;
 
     const ny = body.y + body.vy * dt;
     body.onGround = false;
@@ -42,23 +51,22 @@ export function createPlayer(world) {
       } else body.y = Math.ceil(ny);
       body.vy = 0;
     }
-    if (blocked(body.x, body.y)) body.y -= 1; // a block fell onto the player: step up out of it
-    const fx = Math.floor(body.x + PLAYER.width / 2);
-    const fy = Math.floor(body.y + PLAYER.height - 0.2);
-    return world.get(fx, fy) === LAVA || world.get(fx, fy + 1) === LAVA;
+    // A wardstone placed at the keeper's feet can never trap them: rise out of it.
+    for (let tries = 0; tries < 3 && blocked(body.x, body.y); tries += 1) body.y -= 1;
   }
 
-  /** Whether a cell is within reach of the player's middle. */
+  /** Where the keeper's lamp is held, in tiles (the light source). */
+  const lamp = () => ({ x: body.x + PLAYER.width / 2 + body.facing * 0.42, y: body.y + 0.95 });
+
+  /** Whether a cell is within reach of the keeper's middle. */
   function reaches(cx, cy) {
-    const mx = body.x + PLAYER.width / 2;
-    const my = body.y + PLAYER.height / 2;
-    return Math.hypot(cx + 0.5 - mx, cy + 0.5 - my) <= PLAYER.reach;
+    return Math.hypot(cx + 0.5 - (body.x + PLAYER.width / 2), cy + 0.5 - (body.y + PLAYER.height / 2)) <= PLAYER.reach;
   }
 
-  /** Whether a cell overlaps the player's box (no placing a block inside yourself). */
+  /** Whether a cell overlaps the keeper's box (no placing a block inside yourself). */
   function overlaps(cx, cy) {
     return cx + 1 > body.x && cx < body.x + PLAYER.width && cy + 1 > body.y && cy < body.y + PLAYER.height;
   }
 
-  return { body, spawn, update, reaches, overlaps };
+  return { body, spawn, update, lamp, reaches, overlaps };
 }
